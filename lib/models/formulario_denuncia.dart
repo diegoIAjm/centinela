@@ -33,6 +33,7 @@ abstract final class CampoFormulario {
   // Persona denunciada (además de las columnas *_agresor del incidente).
   static const denSexo = 'den_sexo';
   static const denFechaNacimiento = 'den_fecha_nacimiento';
+  static const denEdad = 'den_edad';
   static const denEstadoCivil = 'den_estado_civil';
   static const denTelefono = 'den_telefono';
   static const denCorreo = 'den_correo';

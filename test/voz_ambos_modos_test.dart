@@ -18,6 +18,7 @@ class _Banco {
   );
   final amenazas = <String>[];
   var escuchas = 0;
+  final operaciones = <String>[];
   var ahora = DateTime(2026);
   late VoiceService voz;
 
@@ -41,6 +42,7 @@ class _Banco {
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(permisos, (_) async => 1);
     messenger.setMockMethodCallHandler(canal, (llamada) async {
+      operaciones.add(llamada.method);
       if (llamada.method == 'listen') escuchas++;
       return true;
     });
@@ -210,6 +212,56 @@ void main() {
   });
 
   group('Reinicio de la escucha', () {
+    testWidgets('Un error reinicia su espera y cancela antes de escuchar', (tester) async {
+      final b = _Banco(tester);
+      await b.iniciar();
+      // El temporizador preventivo de tres segundos ya lleva casi dos segundos.
+      await tester.pump(const Duration(milliseconds: 1900));
+      await b.error('error_busy');
+      await tester.pump(const Duration(milliseconds: 1100));
+      expect(b.escuchas, 1);
+      await tester.pump(const Duration(milliseconds: 1900));
+      expect(b.escuchas, 2);
+      expect(b.operaciones.last, 'listen');
+      expect(b.operaciones[b.operaciones.length - 2], 'cancel');
+      await b.terminar();
+    });
+
+    testWidgets('Busy consecutivo aumenta la espera y detener cancela el reintento', (tester) async {
+      final b = _Banco(tester);
+      await b.iniciar();
+      await b.error('error_busy');
+      await tester.pump(const Duration(seconds: 3));
+      expect(b.escuchas, 2);
+      await b.estado('listening');
+      await b.error('error_busy');
+      await tester.pump(const Duration(seconds: 5));
+      expect(b.escuchas, 2);
+      await tester.pump(const Duration(seconds: 1));
+      expect(b.escuchas, 3);
+      await b.estado('listening');
+      await b.error('error_busy');
+      await b.voz.detener();
+      await b.estado('doneNoResult');
+      await b.error('error_busy');
+      await tester.pump(const Duration(seconds: 20));
+      expect(b.escuchas, 3);
+      await b.terminar();
+    });
+
+    testWidgets('Callbacks duplicados no crean varias escuchas', (tester) async {
+      final b = _Banco(tester);
+      await b.iniciar();
+      await b.estado('notListening');
+      await b.estado('doneNoResult');
+      await b.estado('doneNoResult');
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(b.escuchas, 2);
+      await b.estado('listening');
+      await tester.pump(const Duration(seconds: 2));
+      expect(b.escuchas, 2);
+      await b.terminar();
+    });
     for (final mensaje in ['error_speech_timeout', 'error_no_match']) {
       testWidgets('$mensaje reinicia rápido y no cuenta como error', (
         tester,

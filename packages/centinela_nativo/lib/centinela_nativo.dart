@@ -14,6 +14,13 @@ class ResultadoSms {
 class CentinelaNativo {
   static const _canal = MethodChannel('centinela_nativo');
 
+  /// Solo para diagnóstico Android de compilaciones depurables.
+  static Future<void> iniciarPcmDiagnostico() =>
+      _canal.invokeMethod<void>('iniciarPcmDiagnostico');
+
+  static Future<void> detenerPcmDiagnostico() =>
+      _canal.invokeMethod<void>('detenerPcmDiagnostico');
+
   static Future<ResultadoSms> enviarSms(
     List<String> telefonos,
     String mensaje,

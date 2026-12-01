@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
@@ -106,7 +107,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _mostrarMensaje(error, Colors.red);
       }
       _ultimoError = error;
-      if (datos['alarma'] == 'activa') _abrirAlarmaActiva();
     });
     _verificarConfiguracion();
     _verificarAperturaSobreBloqueo();
@@ -156,11 +156,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _verificarAperturaSobreBloqueo();
   }
 
-  void _abrirAlarmaActiva() {
-    if (!mounted) return;
-    abrirPantallaAlarma();
-  }
-
   Future<void> _verificarConfiguracion() async {
     final config = await _pinService.estaConfigurado();
     if (!mounted) return;
@@ -203,6 +198,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
 
       await iniciarServicioSegundoPlano();
+      if (kDebugMode &&
+          const bool.fromEnvironment('CENTINELA_PCM_DIAGNOSTICO') &&
+          mounted &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        FlutterBackgroundService().invoke('iniciarPcmDiagnostico');
+      }
     } catch (e) {
       _mostrarMensaje('No se pudo activar la protección: $e', Colors.red);
     } finally {

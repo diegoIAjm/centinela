@@ -153,15 +153,20 @@ class InformeService {
       whereArgs: [id],
     );
     final ruta = await generarPDFCompleto(id);
-    if (ruta == null) return 'No se encontró el incidente';
+    if (ruta == null) throw StateError('No se encontró el incidente');
     await db.update(
       'incidentes',
       {'ruta_pdf': ruta, 'url_pdf': null},
       where: 'id = ?',
       whereArgs: [id],
     );
-    final subida = await subirPDFACloudinary(ruta);
-    if (subida.url == null) return subida.error;
+    final SubidaArchivo subida;
+    try {
+      subida = await subirPDFACloudinary(ruta);
+    } catch (e) {
+      return 'No se pudo subir el PDF: $e';
+    }
+    if (subida.url == null) return subida.error ?? 'No se pudo subir el PDF';
     await db.update(
       'incidentes',
       {'url_pdf': subida.url},
@@ -359,7 +364,6 @@ Future<List<int>> construirPdf(
     '(activación de la alarma)',
     if (horario != null) '- ${textoPdf(horario)}',
   ].join(' ');
-  final municipio = i.campo(CampoFormulario.municipio);
 
   final victima = i.victimaEsDenunciante
       ? recuadro(
@@ -428,13 +432,11 @@ Future<List<int>> construirPdf(
         dosColumnas(
           [
             dato('Tipo de denuncia', 'Denuncia escrita de la persona'),
-            dato('Tipo de delito', textoPdf(i.tipoDelito, noConsignado)),
+            dato('Tipo de violencia', textoPdf(i.tipoDelito, noConsignado)),
             dato('Fecha de elaboración', formatearFecha(ahora)),
           ],
           [
             pw.Text('LUGAR Y FECHA DEL HECHO', style: etiqueta),
-            dato('Municipio', f(CampoFormulario.municipio)),
-            dato('Zona', f(CampoFormulario.zona)),
             dato('Dirección', f(CampoFormulario.direccionHecho)),
             dato('Fecha del hecho', fechaHecho),
             dato(
@@ -458,23 +460,14 @@ Future<List<int>> construirPdf(
               textoPdf(i.nombreAgresor, noConsignado),
             ),
             dato('C.I.', textoPdf(i.ciAgresor, noConsignado)),
-            dato('Sexo', f(CampoFormulario.denSexo)),
-            dato('Fecha de nacimiento', f(CampoFormulario.denFechaNacimiento)),
-            dato('Estado civil', f(CampoFormulario.denEstadoCivil)),
+            dato('Edad', f(CampoFormulario.denEdad)),
             dato('Teléfono y celular', f(CampoFormulario.denTelefono)),
-            dato('Correo electrónico', f(CampoFormulario.denCorreo)),
-            dato('Domicilio', textoPdf(i.domicilioAgresor, noConsignado)),
           ],
           [
-            dato('Lugar de nacimiento', f(CampoFormulario.denLugarNacimiento)),
+            dato('Domicilio', textoPdf(i.domicilioAgresor, noConsignado)),
             dato('Nivel de educación', f(CampoFormulario.denEducacion)),
             dato('Profesión u ocupación', f(CampoFormulario.denOcupacion)),
-            dato('Lugar de trabajo', f(CampoFormulario.denLugarTrabajo)),
-            dato(
-              'Relación con la víctima',
-              textoPdf(i.relacionAgresor, noConsignado),
-            ),
-            dato('Idioma', f(CampoFormulario.denIdioma)),
+            dato('Parentesco', textoPdf(i.relacionAgresor, noConsignado)),
             dato(
               'Descripción física',
               textoPdf(i.descripcionFisicaAgresor, noConsignado),
@@ -584,11 +577,7 @@ Future<List<int>> construirPdf(
           ],
         ),
         pw.SizedBox(height: 12),
-        pw.Center(
-          child: pw.Text(
-            '${textoPdf(municipio, '__________')}, ${fechaEnLetras(ahora)}',
-          ),
-        ),
+        pw.Center(child: pw.Text(fechaEnLetras(ahora))),
       ],
     ),
   );

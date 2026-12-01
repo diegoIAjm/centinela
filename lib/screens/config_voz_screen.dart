@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -21,10 +23,22 @@ class _ConfigVozScreenState extends State<ConfigVozScreen> {
   List<String> _palabras = [];
   bool _cargando = true;
   bool _guardando = false;
+  double? _nivelActual;
+  StreamSubscription<Map<String, dynamic>?>? _niveles;
+  Timer? _nivelCaducado;
 
   @override
   void initState() {
     super.initState();
+    _niveles = FlutterBackgroundService().on('nivelVoz').listen((datos) {
+      final nivel = datos?['nivel'];
+      if (!mounted || nivel is! num) return;
+      setState(() => _nivelActual = nivel.toDouble());
+      _nivelCaducado?.cancel();
+      _nivelCaducado = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _nivelActual = null);
+      });
+    });
     _cargar();
   }
 
@@ -115,10 +129,10 @@ class _ConfigVozScreenState extends State<ConfigVozScreen> {
                   tipo: TipoAviso.info,
                   titulo: 'Cómo funciona',
                   texto:
-                      'La alarma se activa si gritas o si dices una palabra '
-                      'de la lista. Necesita internet y la protección activa. '
-                      'Android reinicia la escucha por silencio, así que '
-                      'puede haber breves pausas.',
+                      'Con la protección activa, un sonido fuerte o una '
+                      'palabra de la lista puede activar la alarma. El '
+                      'reconocimiento depende de Android y puede hacer pausas; '
+                      'según el teléfono puede necesitar internet.',
                 ),
                 const EncabezadoSeccion('Volumen de voz'),
                 Card(
@@ -136,6 +150,17 @@ class _ConfigVozScreenState extends State<ConfigVozScreen> {
                           alCambiar: (v) => setState(() => _decibelios = v),
                         ),
                         if (_decibelios) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            _nivelActual == null
+                                ? 'Nivel actual: sin lectura. Inicia la protección y guarda la configuración de voz para medir.'
+                                : 'Nivel actual: ${_nivelActual!.toStringAsFixed(1)}',
+                          ),
+                          const Text(
+                            'Escala relativa, distinta en cada teléfono; no son dB calibrados. '
+                            'Ajusta por encima del ruido habitual y prueba a la distancia de uso. '
+                            'Durante la prueba la alarma puede activarse.',
+                          ),
                           const SizedBox(height: 8),
                           Row(
                             children: [
@@ -251,6 +276,8 @@ class _ConfigVozScreenState extends State<ConfigVozScreen> {
 
   @override
   void dispose() {
+    _niveles?.cancel();
+    _nivelCaducado?.cancel();
     _palabra.dispose();
     super.dispose();
   }

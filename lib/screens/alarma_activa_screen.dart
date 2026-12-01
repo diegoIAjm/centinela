@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import '../services/pin_service.dart';
+import '../navegacion.dart';
 import '../widgets/deslizar_para_confirmar.dart';
 
 class AlarmaActivaScreen extends StatefulWidget {
@@ -64,10 +65,12 @@ class _AlarmaActivaScreenState extends State<AlarmaActivaScreen> {
     final tipo = await _pinService.verificarPin(pin);
 
     if (tipo == 'real') {
+      controlAlarma.esperarCancelacion();
       FlutterBackgroundService().invoke('cancelarAlarma');
       _salir('Alarma cancelada');
     } else if (tipo == 'falso') {
       // Misma UI que el PIN real; en segundo plano la alarma sigue.
+      controlAlarma.esperarCancelacion();
       FlutterBackgroundService().invoke('falsaAlarma');
       _salir('Alarma cancelada');
     } else {
@@ -120,6 +123,7 @@ class _AlarmaActivaScreenState extends State<AlarmaActivaScreen> {
   }
 
   void _estoyASalvo() {
+    controlAlarma.esperarCancelacion();
     FlutterBackgroundService().invoke('estoyASalvo');
     _salir('Alarma detenida. Avisamos a tus contactos que estás a salvo.');
   }

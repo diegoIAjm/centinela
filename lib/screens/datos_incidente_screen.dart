@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/formulario_denuncia.dart';
 import '../models/incidente.dart';
@@ -8,6 +9,7 @@ import '../widgets/dictado_sheet.dart';
 import '../tema.dart';
 import '../widgets/ui.dart';
 import 'configuracion_denunciante_screen.dart';
+import 'detalle_incidente_screen.dart';
 
 const tiposDelito = [
   'Violencia física',
@@ -24,7 +26,15 @@ const tiposDelito = [
 /// Único de Denuncias. Al guardar genera el PDF.
 class DatosIncidenteScreen extends StatefulWidget {
   final int idIncidente;
-  const DatosIncidenteScreen({super.key, required this.idIncidente});
+  final bool regresarAlDetalle;
+  @visibleForTesting
+  final InformeService? informes;
+  const DatosIncidenteScreen({
+    super.key,
+    required this.idIncidente,
+    this.regresarAlDetalle = false,
+    this.informes,
+  });
 
   @override
   State<DatosIncidenteScreen> createState() => _DatosIncidenteScreenState();
@@ -33,7 +43,7 @@ class DatosIncidenteScreen extends StatefulWidget {
 class _DatosIncidenteScreenState extends State<DatosIncidenteScreen> {
   static const _maxRelato = 2000;
 
-  final _informes = InformeService();
+  late final InformeService _informes;
   final _form = GlobalKey<FormState>();
   final _nombre = TextEditingController();
   final _ci = TextEditingController();
@@ -59,6 +69,7 @@ class _DatosIncidenteScreenState extends State<DatosIncidenteScreen> {
   @override
   void initState() {
     super.initState();
+    _informes = widget.informes ?? InformeService();
     _cargar();
   }
 
@@ -152,79 +163,113 @@ class _DatosIncidenteScreenState extends State<DatosIncidenteScreen> {
   }
 
   Future<void> _guardar() async {
-    if (!_form.currentState!.validate()) {
+    if (_guardando) return;
+    final edad = _campos[CampoFormulario.denEdad]?.text;
+    if (_validarEdad(edad) != null) {
+      _avisar('Introduce una edad entre 0 y 120 años.', Colors.orange);
+      return;
+    }
+    if (!_form.currentState!.validate() ||
+        _obligatorio(_nombre.text) != null ||
+        _obligatorio(_relato.text) != null ||
+        (!_victimaEsDenunciante &&
+            _obligatorio(_campo(CampoFormulario.vicNombre).text) != null)) {
       _avisar('Revisa los campos marcados en rojo.', Colors.orange);
       return;
     }
-    if (!await _informes.datosDenuncianteCompletos()) {
-      if (!mounted) return;
-      final configurar = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: const Text('Faltan tus datos personales'),
-          content: const Text(
-            'El formulario necesita tu nombre, CI, domicilio y teléfono. '
-            '¿Quieres completarlos ahora?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Generar igual'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Completar'),
-            ),
-          ],
-        ),
-      );
-      if (!mounted) return;
-      if (configurar == true) {
-        await _editarMisDatos();
-        if (!mounted) return;
-      }
-    }
-
     setState(() => _guardando = true);
-    final error = await _informes.completarIncidente(
-      widget.idIncidente,
-      {
-        'nombre_agresor': _nombre.text,
-        'ci_agresor': _ci.text,
-        'relacion_agresor': _relacion,
-        'domicilio_agresor': _domicilio.text,
-        'descripcion_agresor': _descripcion.text,
-        'tipo_delito': _tipoDelito,
-        'relato': _relato.text,
-        'testigos': _testigos.text,
-        'observaciones': _observaciones.text,
-      },
-      formulario: {
-        for (final e in _campos.entries)
-          // Los datos de otra víctima no se guardan si la víctima eres tú.
-          if (!_victimaEsDenunciante || !_esDeVictima(e.key))
-            e.key: e.value.text,
-        for (final e in _opciones.entries)
-          if (e.value != null &&
-              (!_victimaEsDenunciante || !_esDeVictima(e.key)))
-            e.key: e.value!,
-        CampoFormulario.victimaEsDenunciante: _victimaEsDenunciante
-            ? 'si'
-            : 'no',
-      },
-    );
-    if (!mounted) return;
-    setState(() => _guardando = false);
-    if (error == null) {
-      _avisar('Formulario generado y subido', Colors.green);
-    } else {
-      _avisar(
-        'Formulario guardado en el teléfono, pero el PDF no se subió: '
-        '$error',
-        Colors.orange,
+    var navegando = false;
+    try {
+      if (!await _informes.datosDenuncianteCompletos()) {
+        if (!mounted) return;
+        final configurar = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('Faltan tus datos personales'),
+            content: const Text(
+              'El formulario necesita tu nombre, CI, domicilio y teléfono. '
+              '¿Quieres completarlos ahora?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Generar igual'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('Completar'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        if (configurar == true) {
+          await _editarMisDatos();
+          if (!mounted) return;
+        }
+      }
+
+      final error = await _informes.completarIncidente(
+        widget.idIncidente,
+        {
+          'nombre_agresor': _nombre.text,
+          'ci_agresor': _ci.text,
+          'relacion_agresor': _relacion,
+          'domicilio_agresor': _domicilio.text,
+          'descripcion_agresor': _descripcion.text,
+          'tipo_delito': _tipoDelito,
+          'relato': _relato.text,
+          'testigos': _testigos.text,
+          'observaciones': _observaciones.text,
+        },
+        formulario: {
+          ..._guardado,
+          for (final e in _campos.entries)
+            // Los datos de otra víctima no se guardan si la víctima eres tú.
+            if (!_victimaEsDenunciante || !_esDeVictima(e.key))
+              e.key: e.value.text,
+          for (final e in _opciones.entries)
+            if (e.value != null &&
+                (!_victimaEsDenunciante || !_esDeVictima(e.key)))
+              e.key: e.value!,
+          CampoFormulario.victimaEsDenunciante: _victimaEsDenunciante
+              ? 'si'
+              : 'no',
+        },
       );
+      if (!mounted) return;
+      if (error == null) {
+        _avisar('Formulario generado y subido', Colors.green);
+      } else {
+        _avisar(
+          'Formulario guardado en el teléfono, pero el PDF no se subió: '
+          '$error',
+          Colors.orange,
+        );
+      }
+      navegando = true;
+      if (widget.regresarAlDetalle) {
+        Navigator.pop(context, true);
+      } else {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => DetalleIncidenteScreen(
+              id: widget.idIncidente,
+              informes: widget.informes,
+              mostrarPdfAlAbrir: true,
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      navegando = false;
+      if (mounted) {
+        _avisar('No se pudo generar el PDF: $e', Colors.red);
+      }
+    } finally {
+      if (mounted && !navegando) setState(() => _guardando = false);
     }
-    Navigator.pop(context, true);
   }
 
   static bool _esDeVictima(String clave) =>
@@ -253,6 +298,14 @@ class _DatosIncidenteScreenState extends State<DatosIncidenteScreen> {
 
   String? _obligatorio(String? v) =>
       v == null || v.trim().isEmpty ? 'Obligatorio' : null;
+
+  String? _validarEdad(String? valor) {
+    if (valor == null || valor.isEmpty) return null;
+    final edad = int.tryParse(valor);
+    return edad == null || edad < 0 || edad > 120
+        ? 'Introduce una edad entre 0 y 120 años'
+        : null;
+  }
 
   // ===================== WIDGETS =====================
 
@@ -460,8 +513,6 @@ class _DatosIncidenteScreenState extends State<DatosIncidenteScreen> {
                         'Horario aproximado del hecho',
                         ayuda: 'Ej.: entre 22:25 y 22:40',
                       ),
-                      _texto(CampoFormulario.municipio, 'Municipio'),
-                      _texto(CampoFormulario.zona, 'Zona'),
                       _texto(
                         CampoFormulario.direccionHecho,
                         'Dirección',
@@ -477,7 +528,7 @@ class _DatosIncidenteScreenState extends State<DatosIncidenteScreen> {
                             ? _tipoDelito
                             : null,
                         decoration: const InputDecoration(
-                          labelText: 'Tipo de delito',
+                          labelText: 'Tipo de violencia',
                         ),
                         items: [
                           for (final t in tiposDelito)
@@ -523,7 +574,7 @@ class _DatosIncidenteScreenState extends State<DatosIncidenteScreen> {
                             ? _relacion
                             : null,
                         decoration: const InputDecoration(
-                          labelText: 'Relación con la víctima',
+                          labelText: 'Parentesco',
                         ),
                         items: [
                           for (final r in relacionesAgresor)
@@ -551,29 +602,29 @@ class _DatosIncidenteScreenState extends State<DatosIncidenteScreen> {
                         subtitle: const Text('Opcionales, si los conoces'),
                         children: [
                           for (final campo in [
-                            _lista(CampoFormulario.denSexo, 'Sexo', sexos),
-                            _texto(
-                              CampoFormulario.denFechaNacimiento,
-                              'Fecha de nacimiento o edad aproximada',
-                            ),
-                            _lista(
-                              CampoFormulario.denEstadoCivil,
-                              'Estado civil',
-                              estadosCiviles,
+                            TextFormField(
+                              controller: _campo(CampoFormulario.denEdad),
+                              decoration: InputDecoration(
+                                labelText: 'Edad',
+                                helperText:
+                                    _guardado[CampoFormulario
+                                                .denFechaNacimiento]
+                                            ?.trim()
+                                            .isNotEmpty ==
+                                        true
+                                    ? 'Hay un dato anterior guardado. Ingresa la edad si la conoces.'
+                                    : null,
+                              ),
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              validator: _validarEdad,
                             ),
                             _texto(
                               CampoFormulario.denTelefono,
                               'Teléfono y celular',
                               teclado: TextInputType.phone,
-                            ),
-                            _texto(
-                              CampoFormulario.denCorreo,
-                              'Correo electrónico',
-                              teclado: TextInputType.emailAddress,
-                            ),
-                            _texto(
-                              CampoFormulario.denLugarNacimiento,
-                              'Lugar de nacimiento',
                             ),
                             _lista(
                               CampoFormulario.denEducacion,
@@ -584,11 +635,6 @@ class _DatosIncidenteScreenState extends State<DatosIncidenteScreen> {
                               CampoFormulario.denOcupacion,
                               'Profesión u ocupación',
                             ),
-                            _texto(
-                              CampoFormulario.denLugarTrabajo,
-                              'Lugar de trabajo',
-                            ),
-                            _texto(CampoFormulario.denIdioma, 'Idioma'),
                           ])
                             Padding(
                               padding: const EdgeInsets.only(top: 14),

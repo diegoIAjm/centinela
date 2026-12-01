@@ -66,6 +66,7 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Centinela',
       navigatorKey: navigatorKey,
+      builder: (context, child) => CoordinadorAlarma(child: child!),
       debugShowCheckedModeBanner: false,
       theme: temaCentinela(),
       home: const HomeScreen(),

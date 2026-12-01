@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
+import 'package:centinela_nativo/centinela_nativo.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
@@ -78,6 +80,7 @@ void _iniciarServicio(ServiceInstance servicio) async {
   DartPluginRegistrant.ensureInitialized();
   final alarma = AlarmaService();
   final voz = VoiceService();
+  voz.onNivelSonido = (nivel) => servicio.invoke('nivelVoz', {'nivel': nivel});
   bool listo = false;
   String? error;
   Timer? pausa;
@@ -86,6 +89,14 @@ void _iniciarServicio(ServiceInstance servicio) async {
   Future<void> comandos = Future.value();
   String? idDictado;
   Completer<bool>? dictadoCancelado;
+  const diagnosticoPcm = kDebugMode && bool.fromEnvironment('CENTINELA_PCM_DIAGNOSTICO');
+  bool pcmActivo = false;
+
+  Future<void> detenerPcm() async {
+    if (!pcmActivo) return;
+    await CentinelaNativo.detenerPcmDiagnostico();
+    pcmActivo = false;
+  }
 
   // Con PIN falso la UI y la notificación deben verse como tras un PIN real.
   bool encubierto() => alarma.estado == EstadoAlarma.falsaAlarma;
@@ -137,6 +148,7 @@ void _iniciarServicio(ServiceInstance servicio) async {
     }
   });
   alarma.cancelarDictado = () async {
+    await detenerPcm();
     final id = idDictado;
     if (id == null) return;
     final confirmacion = dictadoCancelado = Completer<bool>();
@@ -152,6 +164,11 @@ void _iniciarServicio(ServiceInstance servicio) async {
     }
   };
   voz.onEstadoCambiado = () {
+    if (kDebugMode) {
+      debugPrint('[PROTECCION] sensores=${alarma.vigilando} '
+          'alarma=${alarma.estado.name} voz_estado=${voz.estado} '
+          'voz_error=${voz.error ?? "ninguno"}');
+    }
     publicar();
     unawaited(notificar());
   };
@@ -175,13 +192,36 @@ void _iniciarServicio(ServiceInstance servicio) async {
   alarma.onIncidenteFinalizado = (id) =>
       servicio.invoke('incidenteFinalizado', {'id': id});
   servicio.on('consultarEstado').listen((_) => publicar());
+  if (diagnosticoPcm) {
+    servicio.on('iniciarPcmDiagnostico').listen((_) => ejecutar(() async {
+      if (!listo || pcmActivo || alarma.estado != EstadoAlarma.inactiva || idDictado != null) return;
+      final config = await ConfigVoz.cargar();
+      if (config.activa) {
+        debugPrint('PCM diagnóstico: desactiva ambos modos de voz antes de iniciar');
+        return;
+      }
+      if (alarma.estado != EstadoAlarma.inactiva || idDictado != null) return;
+      pcmActivo = true;
+      try {
+        await CentinelaNativo.iniciarPcmDiagnostico();
+      } catch (_) {
+        pcmActivo = false;
+        rethrow;
+      }
+    }));
+    servicio.on('detenerPcmDiagnostico').listen((_) => ejecutar(detenerPcm));
+  }
   servicio
       .on('configVozActualizada')
-      .listen((_) => ejecutar(voz.actualizarConfiguracion));
+      .listen((_) => ejecutar(() async {
+        await detenerPcm();
+        await voz.actualizarConfiguracion();
+      }));
   servicio
       .on('reservarVozDictado')
       .listen(
         (datos) => ejecutar(() async {
+          await detenerPcm();
           final id = datos?['id'] as String?;
           if (alarma.estado != EstadoAlarma.inactiva ||
               idDictado != null ||
@@ -233,6 +273,7 @@ void _iniciarServicio(ServiceInstance servicio) async {
       .listen(
         (datos) => ejecutar(() async {
           if (alarma.estado != EstadoAlarma.inactiva) return;
+          await detenerPcm();
           final indefinida = datos?['indefinida'] == true;
           final minutos = datos?['duracionMinutos'];
           final duracion = minutos is int && minutos > 0 ? minutos : 30;
@@ -268,6 +309,7 @@ void _iniciarServicio(ServiceInstance servicio) async {
           pausa?.cancel();
           pausaEtiqueta = null;
           pausaIndefinida = false;
+          await detenerPcm();
           await alarma.detener();
           await servicio.stopSelf();
         }),

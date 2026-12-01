@@ -174,6 +174,27 @@ class VoiceService {
   final DateTime Function() _ahora;
   ConfigVoz _config = const ConfigVoz();
   void Function(String motivo)? onAmenazaVoz;
+  void Function(double nivel)? onNivelSonido;
+  DateTime? _ultimoNivelPublicado;
+  DateTime? _ultimaLecturaDiagnostico;
+  double? _ultimoNivelDiagnostico;
+  DateTime? _ultimoResumenDiagnostico;
+  int _sesionDiagnostico = 0;
+
+  void _diagnostico(String evento) {
+    if (!kDebugMode) return;
+    final ultima = _ultimaLecturaDiagnostico;
+    final sinLectura = ultima == null
+        ? 'sin_lecturas'
+        : '${_ahora().difference(ultima).inMilliseconds}ms';
+    debugPrint(
+      '[VOZ_STT] $evento sesion=$_sesionDiagnostico estado=$_estado '
+      'escucha_plugin=${_voz.isListening} habilitada=$_puedeEscuchar '
+      'gritos=${_config.decibelios} palabras=${_config.palabrasActivas} '
+      'ultimo_nivel=${_ultimoNivelDiagnostico?.toStringAsFixed(1) ?? "ninguno"} '
+      'tiempo_sin_nivel=$sinLectura',
+    );
+  }
   // FIX AUDITORÍA: estado observable desde el isolate del servicio.
   void Function()? onEstadoCambiado;
   String _estado = 'detenida';
@@ -186,6 +207,7 @@ class VoiceService {
     if (_estado == estado && _error == error) return;
     _estado = estado;
     _error = error;
+    _diagnostico('estado=$estado error=${error ?? "ninguno"}');
     onEstadoCambiado?.call();
   }
 
@@ -259,6 +281,15 @@ class VoiceService {
   Future<void> iniciar() {
     _activo = true;
     _vigilante ??= Timer.periodic(const Duration(seconds: 3), (_) {
+      if (kDebugMode && _activo && _config.activa) {
+        final ahora = _ahora();
+        if (_ultimoResumenDiagnostico == null ||
+            ahora.difference(_ultimoResumenDiagnostico!) >=
+                const Duration(seconds: 15)) {
+          _ultimoResumenDiagnostico = ahora;
+          _diagnostico('resumen');
+        }
+      }
       if (_puedeEscuchar && !_voz.isListening) _programar();
     });
     return actualizarConfiguracion();
@@ -327,6 +358,7 @@ class VoiceService {
     if (_reintento != null && (!usarRapido || _reintentoRapido)) return;
     _reintento?.cancel();
     _reintentoRapido = usarRapido;
+    _diagnostico('reintento_programado_ms=${usarRapido ? 500 : 3000}');
     _reintento = Timer(usarRapido ? _reinicioRapido : _reinicioLento, () {
       _reintento = null;
       unawaited(_orden(usarRapido ? _reiniciar : _escuchar));
@@ -345,6 +377,8 @@ class VoiceService {
     if (!_puedeEscuchar || _voz.isListening) return;
     _inicioSonidoAlto = null;
     final generacion = _generacion;
+    _sesionDiagnostico++;
+    _diagnostico('inicio_solicitud');
     try {
       _publicarEstado('iniciando', error: _error);
       // Los diálogos de permisos requieren Activity: Home/ConfigVoz los pide
@@ -356,6 +390,7 @@ class VoiceService {
         _inicializado = await _voz
             .initialize(
               onStatus: (estado) {
+                _diagnostico('callback_estado=$estado');
                 if (!_puedeEscuchar) return;
                 if (estado == 'listening') {
                   _esperaLarga = false;
@@ -370,6 +405,7 @@ class VoiceService {
                 }
               },
               onError: (error) {
+                _diagnostico('callback_error=${error.errorMsg} permanente=${error.permanent}');
                 if (_erroresDeSilencio.contains(error.errorMsg)) {
                   _inicioSonidoAlto = null;
                   _programar(rapido: true);
@@ -411,12 +447,32 @@ class VoiceService {
             },
             onSoundLevelChange: (nivel) {
               if (generacion != _generacion) return;
+              if (kDebugMode && nivel.isFinite) {
+                _ultimaLecturaDiagnostico = _ahora();
+                _ultimoNivelDiagnostico = nivel;
+              }
+              if (_puedeEscuchar && nivel.isFinite) {
+                final ahora = _ahora();
+                if (_ultimoNivelPublicado == null ||
+                    ahora.difference(_ultimoNivelPublicado!) >=
+                        const Duration(milliseconds: 250)) {
+                  _ultimoNivelPublicado = ahora;
+                  onNivelSonido?.call(nivel);
+                }
+              }
               if (!_puedeEscuchar || !_config.decibelios || !nivel.isFinite) {
                 _inicioSonidoAlto = null;
                 return;
               }
               // Android entrega RMS relativo, NO dB SPL calibrados.
               if (nivel < _config.umbral) {
+                if (_inicioSonidoAlto != null) {
+                  _diagnostico(
+                    'candidato_descartado nivel=${nivel.toStringAsFixed(1)} '
+                    'umbral=${_config.umbral.toStringAsFixed(1)} '
+                    'duracion_ms=${_ahora().difference(_inicioSonidoAlto!).inMilliseconds}',
+                  );
+                }
                 _inicioSonidoAlto = null;
                 return;
               }
@@ -424,6 +480,7 @@ class VoiceService {
               final ahora = _ahora();
               _inicioSonidoAlto ??= ahora;
               if (ahora.difference(_inicioSonidoAlto!) >= _duracionSonidoAlto) {
+                _diagnostico('umbral_cumplido nivel=${nivel.toStringAsFixed(1)}');
                 _inicioSonidoAlto = null;
                 debugPrint('🔊 Nivel alto: ${nivel.toStringAsFixed(1)}');
                 _amenaza('Nivel alto: ${nivel.toStringAsFixed(1)}');
@@ -457,6 +514,7 @@ class VoiceService {
 
   void _amenaza(String motivo) {
     if (!_puedeEscuchar) return;
+    _diagnostico('activacion motivo=${motivo.startsWith("Nivel alto") ? "nivel" : "palabra"}');
     _disparado = true;
     onAmenazaVoz?.call(motivo);
   }

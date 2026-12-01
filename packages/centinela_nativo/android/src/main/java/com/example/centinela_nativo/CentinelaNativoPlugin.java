@@ -68,6 +68,23 @@ public class CentinelaNativoPlugin implements FlutterPlugin, MethodChannel.Metho
       case "puedeAbrirSobreBloqueo":
         result.success(puedeAbrirSobreBloqueo());
         break;
+      case "iniciarPcmDiagnostico":
+      case "detenerPcmDiagnostico":
+        if ((contexto.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+          result.error("NO_DISPONIBLE", "Diagnóstico PCM solo disponible en depuración", null);
+          break;
+        }
+        try {
+          if (call.method.equals("iniciarPcmDiagnostico")) {
+            CapturaPcmCompartida.instancia().iniciar(contexto);
+          } else {
+            CapturaPcmCompartida.instancia().detener();
+          }
+          result.success(null);
+        } catch (Exception e) {
+          result.error("PCM_ERROR", e.toString(), null);
+        }
+        break;
       default:
         result.notImplemented();
     }

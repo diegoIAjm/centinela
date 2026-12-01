@@ -72,6 +72,9 @@ void main() {
           CampoFormulario.municipio: 'La Paz',
           CampoFormulario.zona: 'Miraflores',
           CampoFormulario.denIdioma: 'Castellano',
+          CampoFormulario.denSexo: 'Valor histórico sexo',
+          CampoFormulario.denFechaNacimiento: 'Valor histórico nacimiento',
+          CampoFormulario.denEdad: '37',
           CampoFormulario.victimaEsDenunciante: victimaEsDenunciante
               ? 'si'
               : 'no',
@@ -117,13 +120,15 @@ void main() {
       '4 DATOS DE LA V',
       '5 PRUEBAS Y EVIDENCIAS',
       '6 OBSERVACIONES',
-      'Miraflores',
-      'Castellano',
+      'Tipo de violencia',
+      'Parentesco',
+      'Edad',
+      '37',
       'Dato no consignado',
       'Grabaci',
       'https://res.cloudinary.com/demo/video/upload/audio_12.m4a',
       'https://maps.google.com/?q=-16.5,-68.12',
-      'La Paz, 18 de septiembre de 2026',
+      '18 de septiembre de 2026',
       'DENUNCIANTE',
     ]) {
       expect(pdf, contains(texto), reason: texto);
@@ -135,6 +140,11 @@ void main() {
     expect(pdf, isNot(contains('fiscal asignado')));
     expect(pdf, isNot(contains('Autoidentificaci')));
     expect(pdf, isNot(contains('Domicilio laboral')));
+    expect(pdf, isNot(contains('Tipo de delito')));
+    expect(pdf, isNot(contains('Miraflores')));
+    expect(pdf, isNot(contains('Castellano')));
+    expect(pdf, isNot(contains('Valor histórico sexo')));
+    expect(pdf, isNot(contains('Valor histórico nacimiento')));
   });
 
   test('Contacto reservado y víctima distinta del denunciante', () async {

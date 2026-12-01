@@ -14,21 +14,47 @@ import '../widgets/ui.dart';
 
 class DetalleIncidenteScreen extends StatefulWidget {
   final int id;
-  const DetalleIncidenteScreen({super.key, required this.id});
+  final bool mostrarPdfAlAbrir;
+  @visibleForTesting
+  final InformeService? informes;
+  const DetalleIncidenteScreen({
+    super.key,
+    required this.id,
+    this.informes,
+    this.mostrarPdfAlAbrir = false,
+  });
 
   @override
   State<DetalleIncidenteScreen> createState() => _DetalleIncidenteScreenState();
 }
 
 class _DetalleIncidenteScreenState extends State<DetalleIncidenteScreen> {
-  final _informes = InformeService();
+  late final InformeService _informes;
   Incidente? _incidente;
   bool _ocupado = false;
+  final _desplazamiento = ScrollController();
 
   @override
   void initState() {
     super.initState();
-    _cargar();
+    _informes = widget.informes ?? InformeService();
+    _cargar().then((_) {
+      if (widget.mostrarPdfAlAbrir) _mostrarPdf();
+    });
+  }
+
+  void _mostrarPdf() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _desplazamiento.hasClients) {
+        _desplazamiento.jumpTo(_desplazamiento.position.maxScrollExtent);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _desplazamiento.dispose();
+    super.dispose();
   }
 
   Future<void> _cargar() async {
@@ -51,13 +77,18 @@ class _DetalleIncidenteScreenState extends State<DetalleIncidenteScreen> {
   }
 
   Future<void> _editar() async {
-    await Navigator.push(
+    final guardado = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => DatosIncidenteScreen(idIncidente: widget.id),
+        builder: (_) => DatosIncidenteScreen(
+          idIncidente: widget.id,
+          regresarAlDetalle: true,
+          informes: widget.informes,
+        ),
       ),
     );
-    _cargar();
+    await _cargar();
+    if (guardado == true && mounted) _mostrarPdf();
   }
 
   Future<void> _verPdf() async {
@@ -152,6 +183,7 @@ class _DetalleIncidenteScreenState extends State<DetalleIncidenteScreen> {
           : AbsorbPointer(
               absorbing: _ocupado,
               child: ListView(
+                controller: _desplazamiento,
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                 children: [
                   if (_ocupado) const LinearProgressIndicator(),
